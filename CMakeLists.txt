@@ -53,6 +53,15 @@ target_include_directories(
   PRIVATE Azure::azure-identity Azure::azure-storage-blobs
           Azure::azure-storage-files-datalake)
 
+# Force the loadable extension to link the SHARED C++ runtime (same change as
+# the RTI ducklake, quack and fts forks). gcc 16 can resolve the implicit
+# -lstdc++ to libstdc++.a when linking a shared object, embedding a second C++
+# EH runtime; exceptions crossing the host/extension boundary then unbalance
+# std::uncaught_exceptions() and DuckDB silently skips close-time checkpoints.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_link_libraries(${TARGET_NAME}_loadable_extension -l:libstdc++.so.6)
+endif()
+
 install(
   TARGETS ${EXTENSION_NAME}
   EXPORT "${DUCKDB_EXPORT_SET}"
