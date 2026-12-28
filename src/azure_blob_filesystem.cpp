@@ -325,30 +325,14 @@ void AzureBlobStorageFileSystem::LoadRemoteFileInfo(AzureFileHandle &handle) {
 }
 
 bool AzureBlobStorageFileSystem::DirectoryExists(const string &dirname, optional_ptr<FileOpener> opener) {
-	// NOTE: existance of directory makes no sense in Blob -- since the concept isn't present.
-	// That said we fake it -- if glob(dir/*) returns anything at all, say it exists, otherwise not.
-	// If we want to, could add an option to behave in this, way, always return true or even always false.
-	// This mechanism of relying on dir/ is also frequently used to fake dirs in e.g. S3, so it's consistent
-	// with other common practice.
-	if (opener == nullptr) {
-		throw InternalException("Cannot do Azure storage directory test without FileOpener");
-	}
-	// auto handle = OpenFile(dirname, FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS, opener);
-	auto dir_slashed = AsDirectoryPath(dirname);
-	auto dir_url = ParseUrl(dir_slashed);
-	auto storage_context = GetOrCreateStorageContext(opener, dir_slashed, dir_url);
-	auto container_client = storage_context->As<AzureBlobContextState>().GetBlobContainerClient(dir_url.container);
-
-	Azure::Storage::Blobs::ListBlobsOptions options;
-	options.Prefix = dir_url.path;
-	Azure::Storage::Blobs::ListBlobsPagedResponse res;
-	try {
-		res = container_client.ListBlobs(options);
-	} catch (Azure::Storage::StorageException &e) {
-		throw IOException("AzureBlobStorageFileSystem Read to %s failed with %s Reason Phrase: %s", dir_slashed,
-		                  e.ErrorCode, e.ReasonPhrase);
-	}
-	return !res.Blobs.empty();
+	// RTI fork: Blob storage has no directories, and CreateDirectory is a no-op, so every directory
+	// "exists". Upstream fakes the answer with a List Blobs on the prefix, which fetches and parses up
+	// to 5000 full BlobItems per call. DuckDB's COPY output setup (PhysicalCopyToFile::
+	// PrepareOutputDirectory) calls it on every DuckLake INSERT, inlined ones included, and both of its
+	// branches end the same on Blob: the listing bought nothing and cost CPU on every write.
+	// Re-audit DirectoryExists callers on each DuckDB bump: this is only safe while none relies on false.
+	// DFS (abfss://) has real directories and keeps its own implementation.
+	return true;
 }
 
 bool AzureBlobStorageFileSystem::FileExists(const string &filename, optional_ptr<FileOpener> opener) {
